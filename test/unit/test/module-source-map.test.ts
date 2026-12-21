@@ -29,3 +29,13 @@ test('a comment in the code that looks like the metadata stays in the code', () 
   expect(splitSourceMap(appendSourceMap(code, undefined))).toEqual({ code, sourceMap: undefined })
   expect(splitSourceMap(code)).toEqual({ code, sourceMap: undefined })
 })
+
+test('escapes line separators in the source map', () => {
+  const sourceMap = JSON.stringify({ version: 3, sourcesContent: ['\u2028\u2029'] })
+  const content = appendSourceMap('const a = 1', sourceMap)
+  expect(content).toBe(
+    'const a = 1\n//# vitestSourceMap={"version":3,"sourcesContent":["\\u2028\\u2029"]}',
+  )
+  const { sourceMap: stored } = splitSourceMap(content)
+  expect(JSON.parse(stored!)).toEqual({ version: 3, sourcesContent: ['\u2028\u2029'] })
+})

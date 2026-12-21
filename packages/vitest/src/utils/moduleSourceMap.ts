@@ -11,7 +11,8 @@ const SOURCE_MAP_SEPARATOR = '\n//# vitestSourceMap='
 const CACHE_META_SEPARATOR = '\n//# vitestCache='
 
 export function appendSourceMap(content: string, sourceMap: string | undefined): string {
-  return `${content}${SOURCE_MAP_SEPARATOR}${sourceMap ?? ''}`
+  const map = sourceMap?.replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
+  return `${content}${SOURCE_MAP_SEPARATOR}${map ?? ''}`
 }
 
 export function appendCacheMeta(code: string, meta: string): string {
