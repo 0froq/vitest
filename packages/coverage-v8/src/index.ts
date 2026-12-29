@@ -13,30 +13,44 @@ import { provider } from 'std-env'
 import { writeCoverageFile } from './commands'
 import { loadProvider } from './load-provider'
 
-let enabled = false
+// vm pools evaluate this module once per test file, while `process` is shared by every vm context in the worker
+const COVERAGE_STATE_KEY = Symbol.for('$$vitest:coverage-v8:state')
 
-const mod: CoverageProviderModule & {
+interface V8CoverageState {
+  enabled: boolean
   extendedContextCoverageDir?: string
   // Use unknown to avoid bundling node:inspector
   session?: unknown | null
-} = {
-  extendedContextCoverageDir: undefined,
-  session: null,
+}
 
+function getCoverageState(): V8CoverageState {
+  // @ts-expect-error untyped property on process
+  let state: V8CoverageState | undefined = process[COVERAGE_STATE_KEY]
+  if (!state) {
+    state = { enabled: false, session: null }
+    // @ts-expect-error untyped property on process
+    process[COVERAGE_STATE_KEY] = state
+  }
+  return state
+}
+
+const mod: CoverageProviderModule = {
   async startCoverage({ isolate, autoAttachSubprocess, reportsDirectory }) {
-    if (isolate === false && enabled) {
+    const state = getCoverageState()
+
+    if (isolate === false && state.enabled) {
       return
     }
 
-    enabled = true
+    state.enabled = true
 
     if (autoAttachSubprocess) {
-      this.extendedContextCoverageDir = resolve(reportsDirectory, '.tmp', randomUUID())
-      process.env.NODE_V8_COVERAGE = this.extendedContextCoverageDir
+      state.extendedContextCoverageDir = resolve(reportsDirectory, '.tmp', randomUUID())
+      process.env.NODE_V8_COVERAGE = state.extendedContextCoverageDir
     }
 
-    this.session ||= new inspector.Session()
-    const session = this.session as inspector.Session
+    state.session ||= new inspector.Session()
+    const session = state.session as inspector.Session
 
     session.connect()
     await session.post('Profiler.enable')
@@ -48,7 +62,8 @@ const mod: CoverageProviderModule & {
       return
     }
 
-    const session = this.session as inspector.Session
+    const state = getCoverageState()
+    const session = state.session as inspector.Session
 
     if (!session) {
       throw new Error('V8 provider missing inspector session.')
@@ -67,13 +82,13 @@ const mod: CoverageProviderModule & {
       }
     }
 
-    if (this.extendedContextCoverageDir && existsSync(this.extendedContextCoverageDir)) {
-      const filenames = await readdir(this.extendedContextCoverageDir)
+    if (state.extendedContextCoverageDir && existsSync(state.extendedContextCoverageDir)) {
+      const filenames = await readdir(state.extendedContextCoverageDir)
       const contents = await Promise.all(
         filenames
           .filter((filename) => filename.endsWith('.json'))
           .map(async (filename) => {
-            const path = `${this.extendedContextCoverageDir}/${filename}`
+            const path = `${state.extendedContextCoverageDir}/${filename}`
 
             const content = await readFile(path, 'utf8')
             await rm(path)
@@ -107,7 +122,8 @@ const mod: CoverageProviderModule & {
       return
     }
 
-    const session = this.session as inspector.Session
+    const state = getCoverageState()
+    const session = state.session as inspector.Session
 
     if (!session) {
       throw new Error('V8 provider missing inspector session.')
@@ -116,7 +132,7 @@ const mod: CoverageProviderModule & {
     await session.post('Profiler.stopPreciseCoverage')
     await session.post('Profiler.disable')
     session.disconnect()
-    this.session = null
+    state.session = null
   },
 
   async getProvider(): Promise<V8CoverageProvider> {
